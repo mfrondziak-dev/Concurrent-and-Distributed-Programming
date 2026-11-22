@@ -1,0 +1,10 @@
+laboratorium: 4
+Temat: 
+Miko³aj Frondziak 	
+1. Co by³o do zrobienia
+2. Moje podejœcie do rozwi¹zania problemu: jak najg³êbsza argumentacja podejœcia do rozwi¹zania
+3. Wyniki (liczby, wykresy, tabele)
+4. Weryfikacja poprawnoœci rozwi¹zania, wraz z argumentacj¹.
+5. Wnioski (zwi¹zki przyczynowo-skutkowe)
+6. Bibliografia
+7. Kod

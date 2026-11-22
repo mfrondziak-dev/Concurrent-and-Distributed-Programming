@@ -1,0 +1,112 @@
+Laboratory: 4
+Topic: Java Concurrency — turns and the producer-consumer problem
+Mikołaj Frondziak
+
+1. Task
+
+The first task was to synchronize two threads so that they print the numbers 1
+and 2 alternately. The second task was to implement a single-producer,
+single-consumer program that measures execution time with System.nanoTime(),
+pauses the threads with Thread.sleep(), and compares a wait()/notify()
+implementation with a Java Concurrency Utilities mechanism.
+
+2. Approach
+
+The “Turns” problem is solved using a shared Sync object, which stores the
+number of the thread whose turn it is. The printing method is synchronized.
+If it is not a thread's turn, that thread checks the condition in a while loop
+and calls wait(). After printing, it changes the turn and calls notifyAll().
+The while loop checks the condition again after waking, which also handles
+spurious wakeups. Each thread takes 10 turns, producing 20 numbers in the
+sequence 1, 2, 1, 2, ...
+
+Both producer-consumer implementations use a one-element buffer. In the
+custom implementation, the full flag and buffer value are protected by
+synchronized. The producer waits while the buffer is full, and the consumer
+waits while it is empty. notifyAll() wakes the other thread whenever the
+buffer state changes; wait conditions are checked in while loops.
+
+The JCU implementation uses ArrayBlockingQueue<Integer>(1). Its put() and
+take() methods block the producer and consumer when the buffer cannot accept
+or provide an element. The operation trace uses P(n) for producing item n
+before placing it in the buffer, and K(n) for the consumer retrieving item n.
+After each buffer operation, the corresponding thread can sleep for the
+configured number of milliseconds. The nanoTime() measurement includes
+starting and joining both threads. Each variant runs multiple times; the
+program reports the mean, minimum, and maximum duration, and the operation
+trace from the first repetition. It also checks that all items were consumed
+in the correct order.
+
+3. Results
+
+The program was run with 10 items, 5 repetitions, and different sleep
+durations. The following measurements, in milliseconds, were collected in
+this environment:
+
+| Sleep per thread | wait()/notifyAll() — mean (min–max) | ArrayBlockingQueue — mean (min–max) |
+|---:|---:|---:|
+| 0 ms | 0.914 (0.227–3.332) | 2.888 (0.751–9.204) |
+| 1 ms | 11.713 (10.942–14.673) | 11.406 (10.947–12.664) |
+| 5 ms | 51.574 (50.993–53.708) | 51.484 (51.036–52.568) |
+
+With no sleep, the difference between measurements is large and variable.
+For such a short task, thread startup and system load account for a
+significant part of the measured time. With 1 ms and 5 ms sleeps, the overall
+duration increases with the delay introduced by Thread.sleep(), and the two
+implementations have similar results. Exact timings depend on the operating
+system, system load, and JVM, so these numbers are examples rather than a
+universal performance ranking.
+
+The operation sequence depends on thread scheduling. In every run, the
+producer generated items 1–10 and the consumer retrieved them in the same
+order. For example, with a 5 ms sleep, both implementations showed
+P(1), K(1), P(2), K(2), ... With a 1 ms sleep, the JCU queue trace included
+P(2), P(3), K(2), illustrating that Thread.sleep() does not guarantee strict
+alternation. Without a sleep, the producer could also generate another item
+before the consumer was scheduled. The one-element buffer still limits how
+many items can wait to be consumed.
+
+4. Verification
+
+Tury-mon.java and ProducerConsumerLab4.java compiled successfully with javac.
+The Tury program printed 20 numbers in the expected 1, 2 order. The
+producer-consumer program was run with sleeps of 0 ms, 1 ms, and 5 ms. In both
+implementations, the final check confirmed that the consumer retrieved all
+items in order from 1 to 10. The custom implementation uses synchronized and
+wait()/notifyAll(), while the JCU version uses a blocking queue with a
+capacity of one item.
+
+5. Conclusions
+
+Both the wait()/notifyAll() monitor and ArrayBlockingQueue correctly
+coordinate the producer and consumer. In the custom implementation, the
+programmer must manage the buffer state, synchronization, and waiting
+conditions. The JCU queue provides a ready-made, tested blocking mechanism
+and simplifies the code. With the configured sleeps, waiting time dominates
+the differences between the implementations. Short measurements without
+sleep are sensitive to thread-creation overhead and current system load;
+more repetitions and a larger number of items would be preferable for a
+performance comparison.
+
+6. References
+
+Java Platform, Standard Edition API documentation:
+https://docs.oracle.com/en/java/javase/ — Object.wait(), Object.notifyAll(),
+Thread.sleep(), System.nanoTime(), and
+java.util.concurrent.ArrayBlockingQueue.
+
+7. Source code
+
+Tury-mon.java — alternates printing the numbers 1 and 2.
+ProducerConsumerLab4.java — wait()/notifyAll() and JCU implementations.
+
+Compile and run from the repository root:
+
+    mkdir -p out
+    javac -encoding UTF-8 -d out Lab_4/Tury-mon.java Lab_4/ProducerConsumerLab4.java
+    java -cp out Tury
+    java -cp out ProducerConsumerLab4 10 1 5
+
+The producer-consumer program arguments are: number of items, sleep duration
+per thread in milliseconds, and number of repetitions. The defaults are 20,
+0, and 5, respectively.

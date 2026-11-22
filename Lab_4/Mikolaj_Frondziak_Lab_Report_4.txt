@@ -1,0 +1,107 @@
+laboratorium: 4
+Temat: Współbieżność w Javie — tury oraz producent i konsument
+Mikołaj Frondziak
+
+1. Co było do zrobienia
+
+Należało zsynchronizować dwa wątki tak, aby wypisywały naprzemiennie numery 1
+i 2. Drugie zadanie polegało na przygotowaniu programu dla jednego producenta
+i jednego konsumenta, który mierzy czas za pomocą System.nanoTime(), usypia
+wątki za pomocą Thread.sleep() i porównuje implementację z wait()/notify()
+z mechanizmem Java Concurrency Utilities.
+
+2. Moje podejście do rozwiązania problemu
+
+Problem „Tury” rozwiązałem wspólnym obiektem Sync, który przechowuje numer
+oczekującego wątku. Metoda wypisująca jest synchronized. Wątek sprawdza
+warunek w pętli while i wywołuje wait(), jeżeli nie jest jego kolej. Po
+wypisaniu zmienia numer tury i wywołuje notifyAll(). Pętla while ponownie
+sprawdza warunek po obudzeniu, co zabezpiecza przed nieoczekiwanym obudzeniem.
+Każdy wątek wykonuje po 10 tur, zatem otrzymujemy 20 numerów w kolejności
+1, 2, 1, 2, ...
+
+W problemie producenta i konsumenta oba rozwiązania używają bufora o pojemności
+jednego elementu. W implementacji własnej flaga full i wartość bufora są
+chronione przez synchronized. Producent czeka, gdy bufor jest pełny, a konsument
+— gdy jest pusty. notifyAll() budzi drugi wątek po każdej zmianie stanu bufora;
+warunki oczekiwania są sprawdzane w pętlach while.
+
+W implementacji JCU użyłem ArrayBlockingQueue<Integer>(1). Jej metody put()
+i take() blokują producenta i konsumenta, gdy bufor nie pozwala na daną
+operację. Sekwencja pokazuje P(n) — wyprodukowanie elementu n przed umieszczeniem
+go w buforze — oraz K(n) — odebranie elementu n przez konsumenta. Po każdej
+operacji bufora dany wątek może zostać uśpiony na podaną liczbę milisekund.
+Pomiar nanoTime() obejmuje uruchomienie i zakończenie obu wątków. Każdy wariant
+jest wykonywany kilka razy; program wyświetla średnią, minimum i maksimum oraz
+sekwencję z pierwszego powtórzenia. Wyniki weryfikowane są pod kątem liczby
+i kolejności odebranych elementów.
+
+3. Wyniki (liczby, wykresy, tabele)
+
+Program uruchomiłem dla 10 elementów, 5 powtórzeń i różnych czasów uśpienia.
+Poniższe wyniki w milisekundach są pojedynczą próbką z tego środowiska:
+
+| Uśpienie każdego wątku | wait()/notifyAll() — średnio (min–max) | ArrayBlockingQueue — średnio (min–max) |
+|---:|---:|---:|
+| 0 ms | 0,914 (0,227–3,332) | 2,888 (0,751–9,204) |
+| 1 ms | 11,713 (10,942–14,673) | 11,406 (10,947–12,664) |
+| 5 ms | 51,574 (50,993–53,708) | 51,484 (51,036–52,568) |
+
+Przy braku uśpienia różnica między pomiarami jest duża i zmienna, ponieważ
+przy tak krótkim zadaniu istotną część czasu stanowią uruchomienie wątków
+i obciążenie systemu. Dla uśpienia 1 ms i 5 ms czas całkowity rośnie zgodnie
+z opóźnieniem wprowadzonym przez Thread.sleep(); pomiary obu rozwiązań są
+zbliżone. Konkretne liczby zależą od systemu operacyjnego, obciążenia i JVM,
+dlatego należy je traktować jako przykładowe, a nie uniwersalny ranking.
+
+Sekwencja operacji zależy od planisty wątków. W każdym pomiarze producent
+wytworzył elementy 1–10, a konsument odebrał je w tej samej kolejności.
+Przykładowo dla 5 ms oba rozwiązania pokazały P(1), K(1), P(2), K(2), ...
+Dla 1 ms kolejka JCU pokazała między innymi P(2), P(3), K(2), co obrazuje,
+że Thread.sleep() nie wymusza ścisłej naprzemienności. Bez uśpienia producent
+również mógł wytworzyć kolejny element, zanim konsument został zaplanowany.
+Bufor o pojemności 1 nadal ograniczał liczbę elementów oczekujących na
+odebranie.
+
+4. Weryfikacja poprawności rozwiązania
+
+Tury-mon.java i ProducerConsumerLab4.java skompilowały się poleceniem javac.
+Program Tury wypisał 20 liczb w oczekiwanej kolejności 1, 2. Program
+producenta i konsumenta uruchomiono dla uśpienia 0 ms, 1 ms i 5 ms. W obu
+implementacjach kontrola końcowa potwierdziła, że konsument odebrał wszystkie
+elementy dokładnie w kolejności 1–10. Implementacja własna używa synchronized
+oraz wait()/notifyAll(), a wariant JCU korzysta z blokującej kolejki o
+pojemności jednego elementu.
+
+5. Wnioski
+
+Monitor z wait()/notifyAll() i ArrayBlockingQueue rozwiązują problem
+koordynacji producenta i konsumenta poprawnie. W wariancie własnym programista
+musi sam pilnować stanu bufora, synchronizacji i warunków oczekiwania. Kolejka
+JCU udostępnia gotowy, przetestowany mechanizm blokujący i upraszcza kod.
+Przy wprowadzonym uśpieniu koszt oczekiwania dominuje nad różnicami między
+implementacjami. Krótkie pomiary bez uśpienia są wrażliwe na narzut tworzenia
+wątków i bieżące obciążenie, więc do porównania wydajności należałoby wykonać
+więcej powtórzeń oraz użyć większej liczby elementów.
+
+6. Bibliografia
+
+Java Platform, Standard Edition, dokumentacja API:
+https://docs.oracle.com/en/java/javase/ — Object.wait(), Object.notifyAll(),
+Thread.sleep(), System.nanoTime(), java.util.concurrent.ArrayBlockingQueue.
+
+7. Kod
+
+Tury-mon.java — naprzemienne wypisywanie numerów 1 i 2.
+ProducerConsumerLab4.java — implementacja wait()/notifyAll() i implementacja JCU.
+
+Kompilacja i przykładowe uruchomienie (z katalogu głównego repozytorium):
+
+    mkdir -p out
+    javac -encoding UTF-8 -d out Lab_4/Tury-mon.java Lab_4/ProducerConsumerLab4.java
+    java -cp out Tury
+    java -cp out ProducerConsumerLab4 10 1 5
+
+Argumenty programu producenta i konsumenta: liczba elementów, czas uśpienia
+każdego wątku w milisekundach oraz liczba powtórzeń. Domyślne wartości to
+odpowiednio 20, 0 i 5.
