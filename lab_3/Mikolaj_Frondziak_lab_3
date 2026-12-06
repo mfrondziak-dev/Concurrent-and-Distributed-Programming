@@ -1,0 +1,156 @@
+Laboratorium: 3
+Temat: Problem producenta i konsumenta z użyciem monitora i oczekiwania warunkowego
+Autor: Mikołaj Frondziak
+
+1. Co było do zrobienia
+
+Zadaniem było uzupełnienie programu PKmon.java rozwiązującego problem producenta
+i konsumenta. Producent wytwarza kolejne liczby całkowite, a konsument je pobiera
+i wyświetla. Dostęp do wspólnego bufora należy synchronizować monitorem. Gdy
+bufor jest pełny, producent ma czekać, a gdy jest pusty, czekać ma konsument.
+
+2. Moje podejście do rozwiązania problemu
+
+Zastosowałem bufor jednoelementowy. Jego stan opisują pole value, przechowujące
+wartość, oraz pole full, wskazujące, czy w buforze znajduje się element.
+Bufor jest współdzielony przez jeden obiekt producenta i jeden obiekt konsumenta.
+
+Metody put i get są synchronized, więc w danym momencie tylko jeden wątek może
+wykonywać kod sekcji krytycznej danego bufora. Producent sprawdza, czy bufor jest
+pełny. Jeśli tak, wywołuje wait(), które zwalnia monitor i wstrzymuje wątek.
+Konsument analogicznie czeka, gdy bufor jest pusty. Po wznowieniu oba wątki
+ponownie sprawdzają warunek w pętli while. Jest to konieczne, ponieważ wątek może
+zostać obudzony, zanim warunek będzie dla niego spełniony.
+
+Po zapisaniu elementu producent ustawia full na true i wywołuje notifyAll().
+Po pobraniu elementu konsument ustawia full na false i również wywołuje
+notifyAll(). Powiadomienie następuje po zmianie stanu bufora, a oczekujące wątki
+po obudzeniu konkurują o monitor i ponownie sprawdzają swój warunek.
+
+Metody bufora zgłaszają InterruptedException. Wątki producenta i konsumenta
+przywracają flagę przerwania, jeśli ich oczekiwanie zostanie przerwane.
+Wątek główny uruchamia oba wątki i czeka na ich zakończenie przez join().
+
+3. Wyniki
+
+| Wielkość | Wynik |
+|---|---:|
+| Pojemność bufora | 1 element |
+| Liczba wyprodukowanych elementów | 100 |
+| Liczba odebranych elementów | 100 |
+| Zakres wartości | 0–99 |
+| Utracone lub powielone wartości | 0 |
+
+Program wypisał wartości od 0 do 99. Nie mierzono czasu wykonania ani
+przepustowości programu.
+
+4. Weryfikacja poprawności rozwiązania
+
+Program skompilowano i uruchomiono. Wynik działania sprawdzono automatycznie:
+zawierał 100 liczb, a każda liczba z zakresu 0–99 wystąpiła dokładnie raz.
+
+Synchronizacja metod chroni wspólny stan bufora przed jednoczesną modyfikacją.
+Warunki oczekiwania są sprawdzane wewnątrz synchronized, a wait() zwalnia
+monitor na czas oczekiwania. Po zmianie stanu wywoływane jest notifyAll(),
+więc oczekujący wątek może ponownie sprawdzić warunek. Pętla while zapewnia,
+że wątek nie wykona operacji na buforze, jeśli po obudzeniu warunek nadal nie
+jest spełniony. Pojemność jednego elementu wymusza naprzemienne przekazywanie
+danych i zapobiega nadpisaniu nieodebranego elementu.
+
+5. Wnioski
+
+Monitor umożliwia zarówno wzajemne wykluczanie dostępu do bufora, jak i
+oczekiwanie na zmianę jego stanu. Producent nie zapisuje kolejnego elementu,
+dopóki konsument nie zwolni miejsca. Konsument nie odczytuje danych, dopóki
+producent ich nie zapisze. Dzięki temu bufor nie traci ani nie powiela wartości.
+
+Warunek należy sprawdzać w pętli while, ponieważ samo obudzenie nie gwarantuje,
+że zasób jest już dostępny. W tym przykładzie notifyAll() jasno powiadamia
+wszystkie wątki oczekujące na monitor; każdy z nich samodzielnie sprawdza
+warunek przed kontynuowaniem pracy.
+
+6. Bibliografia
+
+1. Materiały do laboratorium 3: „Oczekiwanie warunkowe (condition wait)”,
+   treść zadania przekazana na zajęcia.
+2. Java Platform, Standard Edition API Specification, klasa Object
+   (metody wait() i notifyAll()):
+   https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html
+
+7. Kod
+
+// PKmon.java
+
+class Producent extends Thread {
+    private Bufor _buf;
+
+    public Producent(Bufor buf) {
+        _buf = buf;
+    }
+
+    public void run() {
+        try {
+            for (int i = 0; i < 100; ++i) {
+                _buf.put(i);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
+
+class Konsument extends Thread {
+    private Bufor _buf;
+
+    public Konsument(Bufor buf) {
+        _buf = buf;
+    }
+
+    public void run() {
+        try {
+            for (int i = 0; i < 100; ++i) {
+                System.out.println(_buf.get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
+
+class Bufor {
+    private int value;
+    private boolean full;
+
+    public synchronized void put(int i) throws InterruptedException {
+        while (full) {
+            wait();
+        }
+        value = i;
+        full = true;
+        notifyAll();
+    }
+
+    public synchronized int get() throws InterruptedException {
+        while (!full) {
+            wait();
+        }
+        int result = value;
+        full = false;
+        notifyAll();
+        return result;
+    }
+}
+
+public class PKmon {
+    public static void main(String[] args) throws InterruptedException {
+        Bufor buf = new Bufor();
+        Producent producent = new Producent(buf);
+        Konsument konsument = new Konsument(buf);
+
+        producent.start();
+        konsument.start();
+
+        producent.join();
+        konsument.join();
+    }
+}
